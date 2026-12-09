@@ -258,14 +258,21 @@ async fn create_duplikat_slug_ditolak() {
 #[tokio::test]
 async fn compare_at_price_harus_lebih_besar_dari_base_price() {
     let repo = InMemoryProductRepo::new();
-    let mut p = product("diskon-salah", "Diskon Salah", 200_000, &[("40", "Hitam", 1)]);
+    let mut p = product(
+        "diskon-salah",
+        "Diskon Salah",
+        200_000,
+        &[("40", "Hitam", 1)],
+    );
     p.compare_at_price = Some(200_000);
-    assert!(matches!(
-        repo.create(p).await,
-        Err(AppError::Validation(_))
-    ));
+    assert!(matches!(repo.create(p).await, Err(AppError::Validation(_))));
 
-    let mut ok = product("diskon-benar", "Diskon Benar", 200_000, &[("40", "Hitam", 1)]);
+    let mut ok = product(
+        "diskon-benar",
+        "Diskon Benar",
+        200_000,
+        &[("40", "Hitam", 1)],
+    );
     ok.compare_at_price = Some(250_000);
     let got = repo.create(ok).await.unwrap();
     assert_eq!(got.product.compare_at_price, Some(250_000));
