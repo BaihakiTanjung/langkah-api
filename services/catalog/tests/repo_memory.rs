@@ -14,6 +14,7 @@ fn product(slug: &str, name: &str, price: i32, sizes: &[(&str, &str, i32)]) -> N
         brand: Some("Langkah".into()),
         category_id: None,
         base_price: price,
+        compare_at_price: None,
         currency: Some("IDR".into()),
         status: Some("active".into()),
         hero_image: None,
@@ -252,6 +253,22 @@ async fn create_duplikat_slug_ditolak() {
     let dup = product("sandal-kulit-pria", "Duplikat", 1000, &[("40", "X", 1)]);
     let e = repo.create(dup).await.unwrap_err();
     assert!(matches!(e, AppError::Conflict(_)));
+}
+
+#[tokio::test]
+async fn compare_at_price_harus_lebih_besar_dari_base_price() {
+    let repo = InMemoryProductRepo::new();
+    let mut p = product("diskon-salah", "Diskon Salah", 200_000, &[("40", "Hitam", 1)]);
+    p.compare_at_price = Some(200_000);
+    assert!(matches!(
+        repo.create(p).await,
+        Err(AppError::Validation(_))
+    ));
+
+    let mut ok = product("diskon-benar", "Diskon Benar", 200_000, &[("40", "Hitam", 1)]);
+    ok.compare_at_price = Some(250_000);
+    let got = repo.create(ok).await.unwrap();
+    assert_eq!(got.product.compare_at_price, Some(250_000));
 }
 
 #[tokio::test]

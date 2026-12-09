@@ -20,6 +20,7 @@ async fn setup() -> (Arc<InMemoryProductRepo>, Arc<FakeCache>, CachedProductRepo
             brand: Some("Langkah".into()),
             category_id: Some(cat),
             base_price: 349_000,
+            compare_at_price: None,
             currency: Some("IDR".into()),
             status: Some("active".into()),
             hero_image: None,

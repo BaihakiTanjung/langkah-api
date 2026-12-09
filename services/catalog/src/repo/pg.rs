@@ -88,6 +88,13 @@ fn validate_new(p: &NewProduct) -> AppResult<()> {
             "base_price tidak boleh negatif".into(),
         ));
     }
+    if let Some(cmp) = p.compare_at_price {
+        if cmp <= p.base_price {
+            return Err(AppError::Validation(
+                "compare_at_price harus lebih besar dari base_price".into(),
+            ));
+        }
+    }
     if let Some(status) = &p.status {
         if !matches!(status.as_str(), "draft" | "active" | "archived") {
             return Err(AppError::Validation(format!(
@@ -139,7 +146,7 @@ impl ProductRepo for PgProductRepo {
         let sql_page = format!(
             r#"
             SELECT DISTINCT p.id, p.slug, p.name, p.description, p.brand, p.category_id,
-                   p.base_price, p.currency, p.status, p.hero_image, p.seo_title,
+                   p.base_price, p.compare_at_price, p.currency, p.status, p.hero_image, p.seo_title,
                    p.seo_description, p.created_at, p.updated_at
             FROM catalog.products p
             LEFT JOIN catalog.categories c ON c.id = p.category_id
@@ -188,7 +195,8 @@ impl ProductRepo for PgProductRepo {
     async fn by_slug(&self, slug: &str) -> AppResult<Option<ProductDetail>> {
         let product = sqlx::query_as::<_, Product>(
             "SELECT id, slug, name, description, brand, category_id, base_price, currency,
-                    status, hero_image, seo_title, seo_description, created_at, updated_at
+                    compare_at_price, status, hero_image, seo_title, seo_description, created_at,
+                    updated_at
              FROM catalog.products WHERE slug = $1",
         )
         .bind(slug)
@@ -204,7 +212,8 @@ impl ProductRepo for PgProductRepo {
     async fn by_id(&self, id: Uuid) -> AppResult<Option<ProductDetail>> {
         let product = sqlx::query_as::<_, Product>(
             "SELECT id, slug, name, description, brand, category_id, base_price, currency,
-                    status, hero_image, seo_title, seo_description, created_at, updated_at
+                    compare_at_price, status, hero_image, seo_title, seo_description, created_at,
+                    updated_at
              FROM catalog.products WHERE id = $1",
         )
         .bind(id)
@@ -225,11 +234,12 @@ impl ProductRepo for PgProductRepo {
 
         let product = sqlx::query_as::<_, Product>(
             "INSERT INTO catalog.products
-                (slug, name, description, brand, category_id, base_price, currency, status,
-                 hero_image, seo_title, seo_description)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+                (slug, name, description, brand, category_id, base_price, compare_at_price,
+                 currency, status, hero_image, seo_title, seo_description)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
              RETURNING id, slug, name, description, brand, category_id, base_price, currency,
-                       status, hero_image, seo_title, seo_description, created_at, updated_at",
+                       compare_at_price, status, hero_image, seo_title, seo_description,
+                       created_at, updated_at",
         )
         .bind(&p.slug)
         .bind(&p.name)
@@ -237,6 +247,7 @@ impl ProductRepo for PgProductRepo {
         .bind(&p.brand)
         .bind(p.category_id)
         .bind(p.base_price)
+        .bind(p.compare_at_price)
         .bind(p.currency.as_deref().unwrap_or("IDR"))
         .bind(p.status.as_deref().unwrap_or("active"))
         .bind(&p.hero_image)
@@ -308,6 +319,15 @@ impl ProductRepo for PgProductRepo {
                 )));
             }
         }
+        // Bila kedua harga dikirim, tolak di sini. Kalau hanya salah satu, DB
+        // tetap yang menjamin (CHECK compare_at_price > base_price).
+        if let (Some(cmp), Some(price)) = (p.compare_at_price, p.base_price) {
+            if cmp <= price {
+                return Err(AppError::Validation(
+                    "compare_at_price harus lebih besar dari base_price".into(),
+                ));
+            }
+        }
 
         // COALESCE($n, kolom) = patch parsial tanpa merangkai SQL dinamis.
         let product = sqlx::query_as::<_, Product>(
@@ -322,10 +342,12 @@ impl ProductRepo for PgProductRepo {
                 hero_image      = COALESCE($9, hero_image),
                 seo_title       = COALESCE($10, seo_title),
                 seo_description = COALESCE($11, seo_description),
+                compare_at_price = COALESCE($12, compare_at_price),
                 updated_at      = now()
              WHERE id = $1
              RETURNING id, slug, name, description, brand, category_id, base_price, currency,
-                       status, hero_image, seo_title, seo_description, created_at, updated_at",
+                       compare_at_price, status, hero_image, seo_title, seo_description,
+                       created_at, updated_at",
         )
         .bind(id)
         .bind(&p.slug)
@@ -338,6 +360,7 @@ impl ProductRepo for PgProductRepo {
         .bind(&p.hero_image)
         .bind(&p.seo_title)
         .bind(&p.seo_description)
+        .bind(p.compare_at_price)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| map_unique(e, "slug"))?

@@ -152,6 +152,11 @@ impl ProductRepo for InMemoryProductRepo {
                 "produk harus punya minimal satu varian".into(),
             ));
         }
+        if p.compare_at_price.is_some_and(|cmp| cmp <= p.base_price) {
+            return Err(AppError::Validation(
+                "compare_at_price harus lebih besar dari base_price".into(),
+            ));
+        }
         let mut store = self.store.write().await;
         if store.products.iter().any(|x| x.product.slug == p.slug) {
             return Err(AppError::Conflict(format!(
@@ -169,6 +174,7 @@ impl ProductRepo for InMemoryProductRepo {
             brand: p.brand.clone(),
             category_id: p.category_id,
             base_price: p.base_price,
+            compare_at_price: p.compare_at_price,
             currency: p.currency.clone().unwrap_or_else(|| "IDR".into()),
             status: p.status.clone().unwrap_or_else(|| "active".into()),
             hero_image: p.hero_image.clone(),
@@ -250,6 +256,9 @@ impl ProductRepo for InMemoryProductRepo {
         }
         if let Some(v) = p.base_price {
             target.product.base_price = v;
+        }
+        if let Some(v) = p.compare_at_price {
+            target.product.compare_at_price = Some(v);
         }
         if let Some(v) = p.status {
             target.product.status = v;

@@ -43,6 +43,9 @@ pub struct Product {
     pub brand: Option<String>,
     pub category_id: Option<Uuid>,
     pub base_price: i32,
+    /// Harga coret (dekoratif). NULL = tidak diskon. DB menjamin
+    /// `compare_at_price > base_price`; cart/order tidak membacanya.
+    pub compare_at_price: Option<i32>,
     pub currency: String,
     pub status: String,
     pub hero_image: Option<String>,
@@ -178,6 +181,7 @@ pub struct NewProduct {
     pub brand: Option<String>,
     pub category_id: Option<Uuid>,
     pub base_price: i32,
+    pub compare_at_price: Option<i32>,
     pub currency: Option<String>,
     pub status: Option<String>,
     pub hero_image: Option<String>,
@@ -205,6 +209,7 @@ pub struct UpdateProduct {
     pub brand: Option<String>,
     pub category_id: Option<Uuid>,
     pub base_price: Option<i32>,
+    pub compare_at_price: Option<i32>,
     pub status: Option<String>,
     pub hero_image: Option<String>,
     pub seo_title: Option<String>,
