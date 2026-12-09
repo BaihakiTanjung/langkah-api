@@ -48,8 +48,12 @@ jobs:
       - uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ env.OWNER }}
+          # GHCR_TOKEN (write:packages) is required for the four pre-existing
+          # user-owned packages: GITHUB_TOKEN only gets them read access, and the
+          # package->repo link cannot be set via the REST API. Fallback keeps
+          # forks / new packages working with the default token.
+          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
 
       # amd64 only: the cluster nodes are amd64.
       - uses: docker/build-push-action@v6
