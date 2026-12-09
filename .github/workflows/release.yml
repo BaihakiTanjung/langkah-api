@@ -1,0 +1,124 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  OWNER: baihakitanjung
+  MANIFEST_REPO: BaihakiTanjung/k3s-manifest
+
+jobs:
+  build:
+    name: build+push ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: catalog
+            file: services/catalog/Dockerfile
+          - name: cart
+            file: services/cart/Dockerfile
+          - name: order
+            file: services/order/Dockerfile
+          - name: auth
+            file: services/auth/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: meta
+        name: image metadata
+        run: |
+          echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "image=${REGISTRY}/${OWNER}/langkah-${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # amd64 only: the cluster nodes are amd64.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:sha-${{ steps.meta.outputs.short }}
+            ${{ steps.meta.outputs.image }}:latest
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+  # CD goes through Rancher Fleet: the only kubeconfig is ClusterIP-internal, so
+  # pinning the image tag in the manifest repo is what makes Fleet roll.
+  manifest:
+    name: pin manifests
+    needs: build
+    runs-on: ubuntu-24.04
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: check manifest key
+        id: creds
+        env:
+          MANIFEST_SSH_KEY: ${{ secrets.MANIFEST_SSH_KEY }}
+        run: |
+          if [ -z "$MANIFEST_SSH_KEY" ]; then
+            echo "::warning::MANIFEST_SSH_KEY is not set; image tags not pinned. Fleet will not roll."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: clone manifest repo
+        if: steps.creds.outputs.ready == 'true'
+        env:
+          MANIFEST_SSH_KEY: ${{ secrets.MANIFEST_SSH_KEY }}
+        run: |
+          install -d -m 0700 "$HOME/.ssh"
+          printf '%s\n' "$MANIFEST_SSH_KEY" > "$HOME/.ssh/id_ed25519"
+          chmod 0600 "$HOME/.ssh/id_ed25519"
+          printf 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n' > "$HOME/.ssh/known_hosts"
+          git clone --depth 1 --branch master "git@github.com:${MANIFEST_REPO}.git" manifest
+
+      - name: bump image tags
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          set -eu
+          short="${GITHUB_SHA::7}"
+          cd manifest
+          changed=0
+          for svc in catalog cart order auth; do
+            f="apps/langkah/$svc.yaml"
+            if [ ! -f "$f" ]; then
+              echo "::warning::missing $f — skipping $svc"
+              continue
+            fi
+            before=$(sha256sum "$f")
+            sed -i -E "s#(image: ghcr.io/${OWNER}/langkah-${svc}:)[^[:space:]]*#\1sha-${short}#" "$f"
+            grep -q "image: ghcr.io/${OWNER}/langkah-${svc}:sha-${short}" "$f"
+            [ "$before" = "$(sha256sum "$f")" ] || changed=1
+          done
+          if [ "$changed" -eq 0 ]; then echo "manifest already pinned to sha-${short}"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A apps/langkah
+          git commit -m "deploy(langkah): api sha-${short} [skip ci]"
+          git push

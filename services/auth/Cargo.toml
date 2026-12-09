@@ -1,0 +1,52 @@
+[package]
+name = "auth"
+description = "Langkah auth service — password login, Google OAuth, session cookie."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lib]
+name = "auth"
+path = "src/lib.rs"
+
+[[bin]]
+name = "auth"
+path = "src/main.rs"
+
+[dependencies]
+langkah-common.workspace = true
+axum.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+dotenvy.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+async-trait.workspace = true
+# argon2 for password hashing, sha2 for the session-token digest: both are the
+# reviewed implementations, not hand-rolled crypto.
+argon2.workspace = true
+sha2.workspace = true
+# base64url for the raw session token in the cookie and for PKCE.
+base64.workspace = true
+# 32 random bytes per session token / OAuth state. getrandom is already in the
+# lock file (uuid + rand pull it in), so this adds no new download.
+getrandom.workspace = true
+serde_urlencoded.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+
+[dev-dependencies]
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }
+
+[lints]
+workspace = true

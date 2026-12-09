@@ -1,0 +1,115 @@
+# Cargo workspace — one lockfile, four crates, four binaries.
+#
+# resolver = "2" is the Rust 2021 default; spelled out because the workspace
+# root itself is edition 2021 and a future edition bump must not silently
+# change feature unification.
+[workspace]
+resolver = "2"
+members = [
+    "services/common",
+    "services/catalog",
+    "services/cart",
+    "services/order",
+    "services/auth",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+# sqlx 0.9 declares rust-version 1.94; stating it here keeps the MSRV honest
+# instead of letting `rust:1-slim` be the only thing that ever knows it.
+rust-version = "1.94"
+license = "MIT"
+authors = ["Baihaki Tanjung"]
+repository = "https://github.com/BaihakiTanjung/langkah"
+
+[workspace.dependencies]
+# --- async runtime ---
+tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
+# --- http ---
+axum = "0.8"
+tower-http = { version = "0.7", features = ["trace", "request-id", "timeout", "cors"] }
+# --- serialization ---
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# --- data ---
+# sqlx 0.9 renamed the TLS/runtime features: `runtime-tokio-rustls` no longer
+# exists, it is `runtime-tokio` + `tls-rustls-ring`. Verified against the
+# crates.io index features2 map for 0.9.1.
+sqlx = { version = "0.9", default-features = false, features = [
+    "runtime-tokio",
+    "tls-rustls-ring",
+    "postgres",
+    "migrate",
+    "macros",
+    "chrono",
+    "uuid",
+    "json",
+] }
+redis = { version = "1.8", default-features = false, features = [
+    "tokio-comp",
+    "connection-manager",
+] }
+# --- observability ---
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
+# --- misc ---
+dotenvy = "0.15"
+anyhow = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+async-trait = "0.1"
+sha2 = "0.10"
+hex = "0.4"
+# order → catalog is plain HTTP inside the cluster; auth → Google is https, so
+# TLS has to be compiled in. `rustls-no-provider` keeps aws-lc-rs (and its
+# cmake/asm build) out of the image — `auth` installs the ring provider at boot.
+# `form` is the x-www-form-urlencoded body RFC 6749 §4.1.3 requires for the
+# token exchange. No h2: both callers make short single requests.
+reqwest = { version = "0.13", default-features = false, features = [
+    "json",
+    "form",
+    "rustls-no-provider",
+] }
+
+# --- auth specifics ---
+# argon2 brings `password-hash` (PHC strings, salt generation) with it; the
+# default feature set is the OWASP baseline (Argon2id v19, 19 MiB, t=2, p=1).
+argon2 = "0.6"
+base64 = "0.23"
+# 0.4 exposes `getrandom::fill`, and the version is already in the lock file
+# (uuid + rand pull it in), so this downloads nothing new.
+getrandom = "0.4"
+serde_urlencoded = "0.7"
+# The ring CryptoProvider for the rustls above. ring is already in the tree
+# (sqlx's tls-rustls-ring), so this only flips the provider on.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+# Shared crate — every service depends on it, so the path lives here once.
+langkah-common = { path = "services/common" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+# Skeleton services declare the deps their milestone will use (sqlx on
+# catalog/order, redis on cart); nothing imports them until M4/M6. Allowing the
+# manifest lint here keeps CI output honest instead of 5 "unused dependency"
+# warnings on every run. Drop this block when the handlers land.
+[workspace.lints.cargo]
+unused_dependencies = "allow"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+# Noise for a health-check skeleton; revisit when handlers grow.
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+# Release profile: one binary per service, no debug info in the image.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

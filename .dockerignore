@@ -1,0 +1,8 @@
+# Context = repo root (Dockerfiles rely on the whole cargo workspace).
+.git
+.github
+target
+.env
+.env.*
+*.log
+*.md
