@@ -338,23 +338,54 @@ impl ProductRepo for InMemoryProductRepo {
         Ok(self.store.read().await.categories.clone())
     }
 
-    async fn facets(&self) -> AppResult<Facets> {
+    async fn facets(&self, f: &FacetFilter) -> AppResult<Facets> {
         let store = self.store.read().await;
-        let active: Vec<&ProductDetail> = store
+        let cat_slug_of = |p: &ProductDetail| -> Option<String> {
+            p.product.category_id.and_then(|cid| {
+                store
+                    .categories
+                    .iter()
+                    .find(|c| c.id == cid)
+                    .map(|c| c.slug.clone())
+            })
+        };
+        // Scope yang sama dengan `list`: kategori + brand. Ukuran/warna/harga
+        // tidak memfilter dirinya sendiri.
+        let scoped: Vec<&ProductDetail> = store
             .products
             .iter()
-            .filter(|p| p.product.status == "active")
+            .filter(|p| {
+                p.product.status == "active"
+                    && f.category
+                        .as_ref()
+                        .is_none_or(|c| cat_slug_of(p).as_deref() == Some(c.as_str()))
+                    && f.brand
+                        .as_ref()
+                        .is_none_or(|b| p.product.brand.as_deref() == Some(b.as_str()))
+            })
             .collect();
 
-        let mut sizes: Vec<String> = active
+        // Brand hanya discope kategori: brand terpilih tidak menghapus brand lain.
+        let cats_with_products: Vec<&ProductDetail> = store
+            .products
+            .iter()
+            .filter(|p| {
+                p.product.status == "active"
+                    && f.category
+                        .as_ref()
+                        .is_none_or(|c| cat_slug_of(p).as_deref() == Some(c.as_str()))
+            })
+            .collect();
+
+        let mut sizes: Vec<String> = scoped
             .iter()
             .flat_map(|p| p.variants.iter().filter_map(|v| v.size.clone()))
             .collect();
-        let mut colors: Vec<String> = active
+        let mut colors: Vec<String> = scoped
             .iter()
             .flat_map(|p| p.variants.iter().filter_map(|v| v.color.clone()))
             .collect();
-        let mut brands: Vec<String> = active
+        let mut brands: Vec<String> = cats_with_products
             .iter()
             .filter_map(|p| p.product.brand.clone())
             .collect();
@@ -365,7 +396,7 @@ impl ProductRepo for InMemoryProductRepo {
         brands.sort();
         brands.dedup();
 
-        let prices: Vec<i32> = active
+        let prices: Vec<i32> = scoped
             .iter()
             .flat_map(|p| p.variants.iter().map(|v| v.price))
             .collect();

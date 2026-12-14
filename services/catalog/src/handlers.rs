@@ -79,8 +79,39 @@ pub async fn list_categories(
     Ok(Json(Envelope::data(repo.categories().await?)))
 }
 
-pub async fn get_filters(State(repo): State<AppState>) -> AppResult<Json<Envelope<Facets>>> {
-    Ok(Json(Envelope::data(repo.facets().await?)))
+#[derive(Debug, Deserialize)]
+pub struct FacetParams {
+    category: Option<String>,
+    brand: Option<String>,
+    // Diterima tapi diabaikan: facet tidak boleh menyusut oleh nilainya sendiri.
+    #[allow(dead_code)]
+    size: Option<String>,
+    #[allow(dead_code)]
+    color: Option<String>,
+    #[allow(dead_code)]
+    q: Option<String>,
+    #[allow(dead_code)]
+    min_price: Option<i32>,
+    #[allow(dead_code)]
+    max_price: Option<i32>,
+}
+
+impl FacetParams {
+    fn into_filter(self) -> FacetFilter {
+        FacetFilter {
+            category: self.category.filter(|s| !s.is_empty()),
+            brand: self.brand.filter(|s| !s.is_empty()),
+        }
+    }
+}
+
+pub async fn get_filters(
+    State(repo): State<AppState>,
+    Query(params): Query<FacetParams>,
+) -> AppResult<Json<Envelope<Facets>>> {
+    Ok(Json(Envelope::data(
+        repo.facets(&params.into_filter()).await?,
+    )))
 }
 
 /// Token internal dibaca dari env. Kosong = semua request internal ditolak,

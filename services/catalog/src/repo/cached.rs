@@ -13,7 +13,7 @@ const TTL_PRODUCT: Duration = Duration::from_secs(300);
 const TTL_LIST: Duration = Duration::from_secs(60);
 const TTL_FACETS: Duration = Duration::from_secs(600);
 
-const KEY_FACETS: &str = "langkah:catalog:filters";
+const KEY_FACETS_PREFIX: &str = "langkah:catalog:filters:";
 const KEY_LIST_PREFIX: &str = "langkah:catalog:list:";
 
 fn key_product(slug: &str) -> String {
@@ -40,7 +40,8 @@ impl CachedProductRepo {
     async fn invalidate_all(&self, slug: &str) {
         self.cache.delete(&key_product(slug)).await;
         self.cache.delete_prefix(KEY_LIST_PREFIX).await;
-        self.cache.delete(KEY_FACETS).await;
+        // Facet kini per filter: hapus seluruh prefix, bukan satu key.
+        self.cache.delete_prefix(KEY_FACETS_PREFIX).await;
         // Stok berubah juga memengaruhi halaman detail produk lain? Tidak —
         // detail hanya memuat varian produk itu sendiri.
     }
@@ -114,7 +115,7 @@ impl ProductRepo for CachedProductRepo {
         let res = self.inner.reserve_stock(sku, qty).await?;
         // Stok berubah: detail produk yang memuat SKU ini jadi basi.
         self.cache.delete_prefix(KEY_LIST_PREFIX).await;
-        self.cache.delete(KEY_FACETS).await;
+        self.cache.delete_prefix(KEY_FACETS_PREFIX).await;
         self.invalidate_product_of_sku(sku).await;
         Ok(res)
     }
@@ -122,7 +123,7 @@ impl ProductRepo for CachedProductRepo {
     async fn release_stock(&self, sku: &str, qty: i32) -> AppResult<()> {
         self.inner.release_stock(sku, qty).await?;
         self.cache.delete_prefix(KEY_LIST_PREFIX).await;
-        self.cache.delete(KEY_FACETS).await;
+        self.cache.delete_prefix(KEY_FACETS_PREFIX).await;
         self.invalidate_product_of_sku(sku).await;
         Ok(())
     }
@@ -131,17 +132,18 @@ impl ProductRepo for CachedProductRepo {
         self.inner.categories().await
     }
 
-    async fn facets(&self) -> AppResult<Facets> {
-        if let Some(raw) = self.cache.get(KEY_FACETS).await {
+    async fn facets(&self, f: &FacetFilter) -> AppResult<Facets> {
+        let key = f.cache_key();
+        if let Some(raw) = self.cache.get(&key).await {
             if let Ok(f) = serde_json::from_str::<Facets>(&raw) {
                 return Ok(f);
             }
         }
-        let f = self.inner.facets().await?;
-        if let Ok(json) = serde_json::to_string(&f) {
-            self.cache.set(KEY_FACETS, json, TTL_FACETS).await;
+        let facets = self.inner.facets(f).await?;
+        if let Ok(json) = serde_json::to_string(&facets) {
+            self.cache.set(&key, json, TTL_FACETS).await;
         }
-        Ok(f)
+        Ok(facets)
     }
 }
 

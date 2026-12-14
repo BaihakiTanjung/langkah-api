@@ -3,8 +3,8 @@ use uuid::Uuid;
 
 use crate::error::AppResult;
 use crate::model::{
-    Category, Facets, NewProduct, Page, Product, ProductDetail, ProductFilter, StockReservation,
-    UpdateProduct,
+    Category, FacetFilter, Facets, NewProduct, Page, Product, ProductDetail, ProductFilter,
+    StockReservation, UpdateProduct,
 };
 
 /// Kontrak data catalog. Handler hanya tahu trait ini, jadi bisa dites dengan
@@ -20,7 +20,7 @@ pub trait ProductRepo: Send + Sync {
     async fn reserve_stock(&self, sku: &str, qty: i32) -> AppResult<StockReservation>;
     async fn release_stock(&self, sku: &str, qty: i32) -> AppResult<()>;
     async fn categories(&self) -> AppResult<Vec<Category>>;
-    async fn facets(&self) -> AppResult<Facets>;
+    async fn facets(&self, f: &FacetFilter) -> AppResult<Facets>;
 }
 
 /// Pembungkus error sqlx. Ada supaya `AppError::Db` tetap bisa dipakai lewat

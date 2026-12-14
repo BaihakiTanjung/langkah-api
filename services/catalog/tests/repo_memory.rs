@@ -3,7 +3,9 @@
 //! menyentuh DB.
 
 use catalog::error::AppError;
-use catalog::model::{NewImage, NewProduct, NewVariant, ProductFilter, Sort, UpdateProduct};
+use catalog::model::{
+    FacetFilter, NewImage, NewProduct, NewVariant, ProductFilter, Sort, UpdateProduct,
+};
 use catalog::repo::{memory::InMemoryProductRepo, ProductRepo};
 
 fn product(slug: &str, name: &str, price: i32, sizes: &[(&str, &str, i32)]) -> NewProduct {
@@ -309,10 +311,72 @@ async fn update_dan_delete() {
 #[tokio::test]
 async fn facets_mencerminkan_varian_aktif() {
     let repo = seeded().await;
-    let f = repo.facets().await.unwrap();
+    let f = repo.facets(&FacetFilter::default()).await.unwrap();
     assert_eq!(f.sizes, vec!["40", "41", "42", "43"]);
     assert_eq!(f.colors, vec!["Coklat", "Hitam", "Putih"]);
     assert_eq!(f.brands, vec!["Langkah"]);
     assert_eq!(f.min_price, 199_000);
     assert_eq!(f.max_price, 549_000);
+}
+
+/// Owner report: memilih brand harus selalu punya produk. Facet karena itu
+/// kontekstual per kategori — brand yang tidak punya produk di kategori aktif
+/// tidak boleh muncul.
+#[tokio::test]
+async fn facets_kontekstual_per_kategori() {
+    let repo = InMemoryProductRepo::new();
+    let running = repo.seed_category("sepatu-running", "Sepatu Running").await;
+    let formal = repo.seed_category("sepatu-formal", "Sepatu Formal").await;
+
+    let mut nike = product("nike-run", "Nike Run", 900_000, &[("40", "Hitam", 3)]);
+    nike.brand = Some("Nike".into());
+    nike.category_id = Some(running);
+    repo.create(nike).await.unwrap();
+
+    let mut hoka = product("hoka-run", "HOKA Run", 1_200_000, &[("41", "Putih", 2)]);
+    hoka.brand = Some("HOKA".into());
+    hoka.category_id = Some(running);
+    repo.create(hoka).await.unwrap();
+
+    let mut vans = product("vans-formal", "Vans Formal", 500_000, &[("42", "Abu", 1)]);
+    vans.brand = Some("Vans".into());
+    vans.category_id = Some(formal);
+    repo.create(vans).await.unwrap();
+
+    // Tanpa filter: 16 brand globally (di sini 3 brand) tetap tampil semua.
+    let all = repo.facets(&FacetFilter::default()).await.unwrap();
+    assert_eq!(all.brands, vec!["HOKA", "Nike", "Vans"]);
+
+    // Kategori running: Vans TIDAK boleh muncul.
+    let f = FacetFilter {
+        category: Some("sepatu-running".into()),
+        ..Default::default()
+    };
+    let run = repo.facets(&f).await.unwrap();
+    assert_eq!(run.brands, vec!["HOKA", "Nike"]);
+    assert!(
+        !run.brands.iter().any(|b| b == "Vans"),
+        "Vans bukan brand Running"
+    );
+
+    // Setiap brand yang dikembalikan punya >=1 produk pada filter yang sama.
+    for b in &run.brands {
+        let n = repo
+            .list(ProductFilter {
+                category: Some("sepatu-running".into()),
+                brand: Some(b.clone()),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .total;
+        assert!(n >= 1, "brand {b} tanpa produk di kategori Running");
+    }
+
+    // Ukuran/warna juga discope kategori: 43 hanya dari produk formal.
+    assert_eq!(run.sizes, vec!["40", "41"]);
+    assert_eq!(run.colors, vec!["Hitam", "Putih"]);
+    // Harga juga bukan global lagi: min Running 900k, bukan 500k.
+    assert_eq!(run.min_price, 900_000);
+    assert_eq!(run.max_price, 1_200_000);
 }

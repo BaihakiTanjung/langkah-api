@@ -453,27 +453,51 @@ impl ProductRepo for PgProductRepo {
         Ok(rows)
     }
 
-    async fn facets(&self) -> AppResult<Facets> {
+    async fn facets(&self, f: &FacetFilter) -> AppResult<Facets> {
+        // Parametrisasi, bukan string-format: nilai user tidak pernah masuk SQL
+        // sebagai teks. Setiap query memakai klausa yang sama dengan `list` jadi
+        // facet selalu konsisten dengan grid yang dihasilkan filter yang sama.
+        // Ukuran/warna/harga sengaja tidak memfilter dirinya sendiri (kalau
+        // begitu, memilih satu warna menyusutkan daftar warna ke satu pilihan);
+        // brand hanya memengaruhi sizes/colors, bukan daftar brand itu sendiri.
         let sizes: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT v.size FROM catalog.product_variants v
              JOIN catalog.products p ON p.id = v.product_id
-             WHERE v.size IS NOT NULL AND p.status = 'active' ORDER BY v.size",
+             LEFT JOIN catalog.categories c ON c.id = p.category_id
+             WHERE v.size IS NOT NULL AND p.status = 'active'
+               AND ($1::text IS NULL OR c.slug = $1)
+               AND ($2::text IS NULL OR p.brand = $2)
+             ORDER BY v.size",
         )
+        .bind(&f.category)
+        .bind(&f.brand)
         .fetch_all(&self.pool)
         .await?;
 
         let colors: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT v.color FROM catalog.product_variants v
              JOIN catalog.products p ON p.id = v.product_id
-             WHERE v.color IS NOT NULL AND p.status = 'active' ORDER BY v.color",
+             LEFT JOIN catalog.categories c ON c.id = p.category_id
+             WHERE v.color IS NOT NULL AND p.status = 'active'
+               AND ($1::text IS NULL OR c.slug = $1)
+               AND ($2::text IS NULL OR p.brand = $2)
+             ORDER BY v.color",
         )
+        .bind(&f.category)
+        .bind(&f.brand)
         .fetch_all(&self.pool)
         .await?;
 
+        // Daftar brand discope ke kategori saja: brand yang sedang dipilih tidak
+        // boleh menghapus pilihan brand lain dari sidebar.
         let brands: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT p.brand FROM catalog.products p
-             WHERE p.brand IS NOT NULL AND p.status = 'active' ORDER BY p.brand",
+             LEFT JOIN catalog.categories c ON c.id = p.category_id
+             WHERE p.brand IS NOT NULL AND p.status = 'active'
+               AND ($1::text IS NULL OR c.slug = $1)
+             ORDER BY p.brand",
         )
+        .bind(&f.category)
         .fetch_all(&self.pool)
         .await?;
 
@@ -481,8 +505,13 @@ impl ProductRepo for PgProductRepo {
             "SELECT COALESCE(min(v.price), 0), COALESCE(max(v.price), 0)
              FROM catalog.product_variants v
              JOIN catalog.products p ON p.id = v.product_id
-             WHERE p.status = 'active'",
+             LEFT JOIN catalog.categories c ON c.id = p.category_id
+             WHERE p.status = 'active'
+               AND ($1::text IS NULL OR c.slug = $1)
+               AND ($2::text IS NULL OR p.brand = $2)",
         )
+        .bind(&f.category)
+        .bind(&f.brand)
         .fetch_one(&self.pool)
         .await?;
 

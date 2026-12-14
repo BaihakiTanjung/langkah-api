@@ -238,6 +238,28 @@ pub struct Facets {
     pub max_price: i32,
 }
 
+/// Konteks facet. Sengaja subset minimal dari `ProductFilter`: hanya dimensi
+/// yang membuat pilihan brand/ukuran/warna jadi tidak valid kalau diabaikan
+/// (category + brand). Ukuran/warna/harga sengaja TIDAK dipakai — memfilter
+/// facet dengan nilainya sendiri akan menyusutkan sidebar ke satu pilihan.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct FacetFilter {
+    pub category: Option<String>,
+    pub brand: Option<String>,
+}
+
+impl FacetFilter {
+    /// Kunci cache: facet berbeda per filter, jadi filter WAJIB masuk key.
+    /// Tanpa ini facet kategori A tersaji untuk kategori B.
+    pub fn cache_key(&self) -> String {
+        let json = serde_json::to_string(self).unwrap_or_default();
+        format!(
+            "langkah:catalog:filters:{}",
+            crate::cache::short_hash(&json)
+        )
+    }
+}
+
 #[derive(Serialize)]
 pub struct Meta {
     pub page: i64,

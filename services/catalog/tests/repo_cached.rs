@@ -5,7 +5,7 @@ mod common;
 
 use std::sync::Arc;
 
-use catalog::model::{NewProduct, NewVariant, ProductFilter, UpdateProduct};
+use catalog::model::{FacetFilter, NewProduct, NewVariant, ProductFilter, UpdateProduct};
 use catalog::repo::{cached::CachedProductRepo, memory::InMemoryProductRepo, ProductRepo};
 use common::FakeCache;
 
@@ -102,7 +102,7 @@ async fn write_menginvalidasi_key_produk_dan_semua_list() {
     // hangatkan cache
     repo.by_slug("sandal-kulit").await.unwrap();
     repo.list(ProductFilter::default()).await.unwrap();
-    repo.facets().await.unwrap();
+    repo.facets(&FacetFilter::default()).await.unwrap();
     assert!(cache.keys().iter().any(|k| k.contains("filters")));
 
     let id = inner

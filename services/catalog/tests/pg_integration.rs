@@ -4,7 +4,7 @@
 //! di bawah request paralel.
 
 use catalog::error::AppError;
-use catalog::model::{NewProduct, NewVariant, ProductFilter};
+use catalog::model::{FacetFilter, NewProduct, NewVariant, ProductFilter};
 use catalog::repo::{pg::PgProductRepo, ProductRepo};
 use sqlx::postgres::PgPoolOptions;
 
@@ -140,7 +140,7 @@ async fn create_list_filter_crud_di_postgres() {
     assert_eq!(repo.list(f).await.unwrap().total, 1);
 
     // facets dari varian nyata
-    let facets = repo.facets().await.unwrap();
+    let facets = repo.facets(&FacetFilter::default()).await.unwrap();
     assert!(facets.sizes.contains(&"40".to_string()));
     assert_eq!(facets.min_price, 100_000);
 
