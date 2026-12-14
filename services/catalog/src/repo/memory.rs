@@ -152,6 +152,10 @@ impl ProductRepo for InMemoryProductRepo {
                 "produk harus punya minimal satu varian".into(),
             ));
         }
+        // Paritas dengan Postgres: brand NOT NULL + tidak boleh blank.
+        if p.brand.trim().is_empty() {
+            return Err(AppError::Validation("brand wajib diisi".into()));
+        }
         if p.compare_at_price.is_some_and(|cmp| cmp <= p.base_price) {
             return Err(AppError::Validation(
                 "compare_at_price harus lebih besar dari base_price".into(),
@@ -171,7 +175,7 @@ impl ProductRepo for InMemoryProductRepo {
             slug: p.slug.clone(),
             name: p.name.clone(),
             description: p.description.clone(),
-            brand: p.brand.clone(),
+            brand: Some(p.brand.clone()),
             category_id: p.category_id,
             base_price: p.base_price,
             compare_at_price: p.compare_at_price,
@@ -221,6 +225,9 @@ impl ProductRepo for InMemoryProductRepo {
     }
 
     async fn update(&self, id: Uuid, p: UpdateProduct) -> AppResult<ProductDetail> {
+        if p.brand.as_deref().is_some_and(|b| b.trim().is_empty()) {
+            return Err(AppError::Validation("brand tidak boleh kosong".into()));
+        }
         let mut store = self.store.write().await;
         if let Some(slug) = &p.slug {
             if store

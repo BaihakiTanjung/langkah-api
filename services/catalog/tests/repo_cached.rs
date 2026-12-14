@@ -17,7 +17,7 @@ async fn setup() -> (Arc<InMemoryProductRepo>, Arc<FakeCache>, CachedProductRepo
             slug: "sandal-kulit".into(),
             name: "Sandal Kulit".into(),
             description: Some("kulit sapi".into()),
-            brand: Some("Langkah".into()),
+            brand: "Langkah".into(),
             category_id: Some(cat),
             base_price: 349_000,
             compare_at_price: None,

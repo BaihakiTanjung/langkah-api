@@ -178,7 +178,9 @@ pub struct NewProduct {
     pub slug: String,
     pub name: String,
     pub description: Option<String>,
-    pub brand: Option<String>,
+    /// Wajib: kolom `brand` NOT NULL sejak migration 0005, jadi produk tanpa
+    /// brand ditolak 422 di sini (bukan 500 dari DB).
+    pub brand: String,
     pub category_id: Option<Uuid>,
     pub base_price: i32,
     pub compare_at_price: Option<i32>,

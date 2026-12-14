@@ -83,6 +83,11 @@ fn validate_new(p: &NewProduct) -> AppResult<()> {
     if p.slug.trim().is_empty() || p.name.trim().is_empty() {
         return Err(AppError::Validation("slug dan name wajib diisi".into()));
     }
+    // Kolom brand NOT NULL + CHECK (migration 0005). Ditahan di sini supaya
+    // klien dapat 422 dengan pesan jelas, bukan 500 dari constraint DB.
+    if p.brand.trim().is_empty() {
+        return Err(AppError::Validation("brand wajib diisi".into()));
+    }
     if p.base_price < 0 {
         return Err(AppError::Validation(
             "base_price tidak boleh negatif".into(),
@@ -305,6 +310,9 @@ impl ProductRepo for PgProductRepo {
     }
 
     async fn update(&self, id: Uuid, p: UpdateProduct) -> AppResult<ProductDetail> {
+        if p.brand.as_deref().is_some_and(|b| b.trim().is_empty()) {
+            return Err(AppError::Validation("brand tidak boleh kosong".into()));
+        }
         if let Some(price) = p.base_price {
             if price < 0 {
                 return Err(AppError::Validation(

@@ -13,7 +13,7 @@ fn product(slug: &str, name: &str, price: i32, sizes: &[(&str, &str, i32)]) -> N
         slug: slug.into(),
         name: name.into(),
         description: Some(format!("{name} kulit asli")),
-        brand: Some("Langkah".into()),
+        brand: "Langkah".into(),
         category_id: None,
         base_price: price,
         compare_at_price: None,
@@ -329,17 +329,17 @@ async fn facets_kontekstual_per_kategori() {
     let formal = repo.seed_category("sepatu-formal", "Sepatu Formal").await;
 
     let mut nike = product("nike-run", "Nike Run", 900_000, &[("40", "Hitam", 3)]);
-    nike.brand = Some("Nike".into());
+    nike.brand = "Nike".into();
     nike.category_id = Some(running);
     repo.create(nike).await.unwrap();
 
     let mut hoka = product("hoka-run", "HOKA Run", 1_200_000, &[("41", "Putih", 2)]);
-    hoka.brand = Some("HOKA".into());
+    hoka.brand = "HOKA".into();
     hoka.category_id = Some(running);
     repo.create(hoka).await.unwrap();
 
     let mut vans = product("vans-formal", "Vans Formal", 500_000, &[("42", "Abu", 1)]);
-    vans.brand = Some("Vans".into());
+    vans.brand = "Vans".into();
     vans.category_id = Some(formal);
     repo.create(vans).await.unwrap();
 
@@ -379,4 +379,38 @@ async fn facets_kontekstual_per_kategori() {
     // Harga juga bukan global lagi: min Running 900k, bukan 500k.
     assert_eq!(run.min_price, 900_000);
     assert_eq!(run.max_price, 1_200_000);
+}
+
+/// Brand wajib: skema produksi `brand NOT NULL` + CHECK tidak kosong (migration
+/// 0005). Repo in-memory harus menolak kelas input yang sama, kalau tidak
+/// POST admin yang lolos di test akan jadi 500 di produksi.
+#[tokio::test]
+async fn brand_wajib_di_create_dan_update() {
+    let repo = InMemoryProductRepo::new();
+    let p = repo.create(product(
+        "tanpa-brand",
+        "Tanpa Brand",
+        100_000,
+        &[("40", "Hitam", 1)],
+    ));
+
+    let mut blank = product("brand-blank", "Brand Blank", 100_000, &[("40", "Hitam", 1)]);
+    blank.brand = "   ".into();
+    assert!(matches!(
+        repo.create(blank).await,
+        Err(AppError::Validation(_))
+    ));
+
+    let ok = p.await.unwrap();
+    assert!(matches!(
+        repo.update(
+            ok.product.id,
+            UpdateProduct {
+                brand: Some("  ".into()),
+                ..Default::default()
+            }
+        )
+        .await,
+        Err(AppError::Validation(_))
+    ));
 }
