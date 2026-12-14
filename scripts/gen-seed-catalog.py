@@ -9,7 +9,7 @@ Idempotent by construction:
   * categories: ON CONFLICT (slug) DO UPDATE (name, position)
   * products:   ON CONFLICT (slug) DO UPDATE (name, brand, category, prices, image, status)
   * variants:   ON CONFLICT (sku) DO NOTHING  (stock never reset)
-  * images:     only when the product has no image row yet
+  * images:     5 sudut per produk (pos 0..4), per-position WHERE NOT EXISTS
   * old categories deleted LAST, and only when empty
 
 Order matters: `products.category_id` is ON DELETE SET NULL, so 'sandal'/'sepatu'
@@ -52,6 +52,16 @@ BRAND_CODE = {
     "ASICS": "ASC", "Onitsuka Tiger": "ONT", "HOKA": "HOK", "Salomon": "SAL",
     "Dr. Martens": "DMT", "Birkenstock": "BIR", "Crocs": "CRO", "Langkah": "LKH",
 }
+
+# 5 sudut per produk. (position, suffix di URL, alt). Suffix "" = <slug>.svg
+# lama (hero, tampak samping) yang tetap dipakai hero_image; sisanya -2..-5.
+VIEWS = [
+    (0, ".svg", " tampak samping"),
+    (1, "-2.svg", " tampak 3/4"),
+    (2, "-3.svg", " tampak atas"),
+    (3, "-4.svg", " sol"),
+    (4, "-5.svg", " detail material"),
+]
 
 # (slug, nama, brand, kategori, harga, compare_at_price)  — spec §3, 80 baris.
 PRODUCTS = [
@@ -293,12 +303,19 @@ def main() -> int:
         L.append("ON CONFLICT (sku) DO NOTHING;")
         L.append("")
 
-    # 4. Gambar: hanya kalau produk belum punya gambar.
-    L.append("-- 4. Gambar: satu per produk, hanya kalau belum ada.")
+    # 4. Gambar: 5 sudut per produk, idempoten per (product, position).
+    #    Tidak butuh UNIQUE index: WHERE NOT EXISTS per posisi membuat re-run
+    #    menambah yang kurang tanpa menyentuh yang sudah ada, dan produk yang
+    #    masih punya 1 baris lama (posisi 0) otomatis dilengkapi 1..4.
+    L.append("-- 4. Gambar: 5 sudut per produk (samping, 3/4, atas, sol, detail).")
     L.append("INSERT INTO catalog.product_images (product_id, url, alt, position)")
-    L.append("SELECT p.id, '/products/' || p.slug || '.svg', p.name || ' tampak samping', 0")
+    L.append("SELECT p.id, '/products/' || p.slug || v.suffix, p.name || v.alt, v.pos")
     L.append("FROM catalog.products p")
-    L.append("WHERE NOT EXISTS (SELECT 1 FROM catalog.product_images i WHERE i.product_id = p.id);")
+    L.append("JOIN (VALUES")
+    L.append(",\n".join(f"    ({pos}, {q(suffix)}, {q(alt)})" for pos, suffix, alt in VIEWS))
+    L.append(") AS v(pos, suffix, alt) ON true")
+    L.append("WHERE NOT EXISTS (SELECT 1 FROM catalog.product_images i"
+             " WHERE i.product_id = p.id AND i.position = v.pos);")
     L.append("")
 
     # 5. Kategori lama: hanya kalau benar-benar kosong.

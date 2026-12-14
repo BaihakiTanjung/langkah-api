@@ -2003,11 +2003,18 @@ JOIN (VALUES
 WHERE p.slug = 'perawatan-dustbag-sepatu'
 ON CONFLICT (sku) DO NOTHING;
 
--- 4. Gambar: satu per produk, hanya kalau belum ada.
+-- 4. Gambar: 5 sudut per produk (samping, 3/4, atas, sol, detail).
 INSERT INTO catalog.product_images (product_id, url, alt, position)
-SELECT p.id, '/products/' || p.slug || '.svg', p.name || ' tampak samping', 0
+SELECT p.id, '/products/' || p.slug || v.suffix, p.name || v.alt, v.pos
 FROM catalog.products p
-WHERE NOT EXISTS (SELECT 1 FROM catalog.product_images i WHERE i.product_id = p.id);
+JOIN (VALUES
+    (0, '.svg', ' tampak samping'),
+    (1, '-2.svg', ' tampak 3/4'),
+    (2, '-3.svg', ' tampak atas'),
+    (3, '-4.svg', ' sol'),
+    (4, '-5.svg', ' detail material')
+) AS v(pos, suffix, alt) ON true
+WHERE NOT EXISTS (SELECT 1 FROM catalog.product_images i WHERE i.product_id = p.id AND i.position = v.pos);
 
 -- 5. Kategori lama dihapus terakhir, dan hanya bila sudah kosong.
 DELETE FROM catalog.categories WHERE slug IN ('sandal', 'sepatu')
