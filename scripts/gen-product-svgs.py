@@ -193,6 +193,7 @@ def head(label, *_ids):
     # *_ids dibiarkan supaya 20 pemanggil head(label, *gids) tidak perlu diubah.
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900"'
+        f' width="1200" height="900"'
         f' role="img" aria-label="Ilustrasi produk: {label}">'
         f'<rect width="1200" height="900" fill="#fbfbfb"/>'
         f'<ellipse cx="610" cy="750" rx="330" ry="18" fill="#111" opacity="0.12"/>'
