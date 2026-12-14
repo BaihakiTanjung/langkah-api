@@ -56,7 +56,11 @@ jobs:
           password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
 
       # amd64 only: the cluster nodes are amd64.
-      - uses: docker/build-push-action@v6
+      # The tag stays sha-<7> (mutable, human-readable). The manifest is pinned to
+      # the index digest emitted here, so a re-push of the same tag cannot silently
+      # keep the cluster on an old layer set.
+      - id: build
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: ${{ matrix.file }}
@@ -71,58 +75,80 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
 
+      - name: record digest
+        run: |
+          set -eu
+          case "${{ steps.build.outputs.digest }}" in
+            sha256:*) ;;
+            *) echo "::error::build produced no digest"; exit 1 ;;
+          esac
+          mkdir -p digests
+          echo "${{ steps.build.outputs.digest }}" > "digests/${{ matrix.name }}.digest"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.name }}
+          path: digests/${{ matrix.name }}.digest
+          retention-days: 1
+
   # CD goes through Rancher Fleet: the only kubeconfig is ClusterIP-internal, so
-  # pinning the image tag in the manifest repo is what makes Fleet roll.
+  # pinning the image digest in the manifest repo is what makes Fleet roll.
   manifest:
-    name: pin manifests
+    name: pin manifests by digest
     needs: build
     runs-on: ubuntu-24.04
     if: github.ref == 'refs/heads/main'
     steps:
-      - name: check manifest key
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+
+      - name: check digests
         id: creds
+        run: |
+          for svc in catalog cart order auth; do
+            if [ ! -s "digests/$svc.digest" ]; then
+              echo "::error::missing digest for $svc"; exit 1
+            fi
+          done
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: clone manifest repo
         env:
           MANIFEST_SSH_KEY: ${{ secrets.MANIFEST_SSH_KEY }}
         run: |
           if [ -z "$MANIFEST_SSH_KEY" ]; then
-            echo "::warning::MANIFEST_SSH_KEY is not set; image tags not pinned. Fleet will not roll."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::MANIFEST_SSH_KEY is not set; manifests not pinned. Fleet will not roll."
+            exit 0
           fi
-
-      - name: clone manifest repo
-        if: steps.creds.outputs.ready == 'true'
-        env:
-          MANIFEST_SSH_KEY: ${{ secrets.MANIFEST_SSH_KEY }}
-        run: |
           install -d -m 0700 "$HOME/.ssh"
           printf '%s\n' "$MANIFEST_SSH_KEY" > "$HOME/.ssh/id_ed25519"
           chmod 0600 "$HOME/.ssh/id_ed25519"
           printf 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n' > "$HOME/.ssh/known_hosts"
           git clone --depth 1 --branch master "git@github.com:${MANIFEST_REPO}.git" manifest
 
-      - name: bump image tags
-        if: steps.creds.outputs.ready == 'true'
+      - name: bump image digests
         run: |
           set -eu
-          short="${GITHUB_SHA::7}"
+          [ -d manifest ] || { echo "::warning::no manifest clone; skipping"; exit 0; }
           cd manifest
           changed=0
           for svc in catalog cart order auth; do
             f="apps/langkah/$svc.yaml"
             if [ ! -f "$f" ]; then
-              echo "::warning::missing $f — skipping $svc"
-              continue
+              echo "::error::missing $f"; exit 1
             fi
+            digest=$(cat "../digests/$svc.digest")
             before=$(sha256sum "$f")
-            sed -i -E "s#(image: ghcr.io/${OWNER}/langkah-${svc}:)[^[:space:]]*#\1sha-${short}#" "$f"
-            grep -q "image: ghcr.io/${OWNER}/langkah-${svc}:sha-${short}" "$f"
+            sed -i -E "s#(image: ghcr.io/${OWNER}/langkah-${svc})(@sha256:[0-9a-f]{64}|:[^[:space:]]*)#\1@${digest}#" "$f"
+            grep -q "image: ghcr.io/${OWNER}/langkah-${svc}@${digest}" "$f"
             [ "$before" = "$(sha256sum "$f")" ] || changed=1
           done
-          if [ "$changed" -eq 0 ]; then echo "manifest already pinned to sha-${short}"; exit 0; fi
+          if [ "$changed" -eq 0 ]; then echo "manifests already pinned to this digest"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A apps/langkah
-          git commit -m "deploy(langkah): api sha-${short} [skip ci]"
+          git commit -m "deploy(langkah): api digest ${GITHUB_SHA::7} [skip ci]"
           git push
